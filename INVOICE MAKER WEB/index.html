@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAMUWA CREATIONS · Invoice Maker</title>
+  <!-- Tailwind for styling (cdn) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2pdf & html2canvas for export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    /* custom print & a4 simulation */
+    @media print {
+      body * { visibility: hidden; }
+      #invoice-paper, #invoice-paper * { visibility: visible; }
+      #invoice-paper { position: absolute; left: 0; top: 0; width: 100%; background: white; padding: 1.2cm; box-shadow: none; border: none; }
+      .no-print, .no-print * { display: none !important; }
+    }
+    /* editable field hint */
+    [contenteditable="true"]:hover {
+      outline: 1px dashed #94a3b8;
+      cursor: text;
+    }
+    [contenteditable="true"]:focus {
+      outline: 2px solid #3b82f6;
+      background-color: #f8fafc;
+      border-radius: 2px;
+    }
+    /* signature placeholder */
+    .signature-container {
+      min-height: 80px;
+      border: 1px dashed #cbd5e1;
+      border-radius: 8px;
+      background: #f9fafb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .signature-container img {
+      max-height: 70px;
+      object-fit: contain;
+    }
+    /* remove spinner from number inputs (we use contenteditable, but safe) */
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; 
+      margin: 0; 
+    }
+    /* 4:3 portrait professional page size */
+    .paper-card {
+      background: white;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+      transition: box-shadow 0.2s;
+      width: 480px;
+      height: 640px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+    }
+    @media (max-width: 768px) {
+      .paper-card { width: 100%; height: auto; }
+    }
+    /* professional glass effect */
+    .glass-effect {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      box-shadow: 0 8px 32px rgba(15, 23, 42, 0.3);
+    }
+    /* professional gradient theme */
+    .gradient-brand {
+      background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%);
+    }
+    .gradient-accent {
+      background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%);
+    }
+    .gradient-success {
+      background: linear-gradient(135deg, #0891b2 0%, #06b6d4 100%);
+    }
+    .gradient-warm {
+      background: linear-gradient(135deg, #1e40af 0%, #0369a1 100%);
+    }
+    .gradient-text {
+      background: linear-gradient(135deg, #60a5fa 0%, #06b6d4 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .gradient-button {
+      background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+      color: white;
+    }
+    .gradient-button:hover {
+      box-shadow: 0 8px 20px rgba(102, 126, 234, 0.3);
+      transform: translateY(-2px);
+    }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900 font-sans antialiased p-3 md:p-4 text-slate-100">
+
+  <!-- top bar - no print -->
+  <div class="max-w-5xl mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 no-print">
+    <h1 class="text-2xl font-bold bg-gradient-to-r from-blue-400 via-cyan-400 to-blue-400 bg-clip-text text-transparent flex items-center gap-2"><span>📄</span> RAMUWA</h1>
+    <div class="flex gap-2">
+      <button id="exportPdfBtn" class="bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg hover:shadow-xl"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg> PDF</button>
+      <button id="exportJpgBtn" class="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-lg hover:shadow-xl"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg> JPG</button>
+    </div>
+
+  <!-- two-column layout: sidebar controls (no print) + invoice preview -->
+  <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-5 gap-4">
+    
+    <!-- SIDEBAR – uploads, currency, add row -->
+    <div class="lg:col-span-2 space-y-3 no-print">
+      <div class="glass-effect p-4 rounded-xl bg-gradient-to-br from-slate-800 via-blue-800 to-slate-800">
+        <h2 class="text-xs font-bold uppercase tracking-widest bg-gradient-to-r from-blue-400 to-cyan-400 bg-clip-text text-transparent mb-3">⚙️ Quick Setup</h2>
+        
+        <label class="block text-xs font-bold text-slate-300 mb-1.5">📦 Company</label>
+        <select id="companySelect" class="w-full p-2 border-2 border-blue-500 rounded-lg text-xs bg-slate-700 shadow-sm mb-3 font-medium text-slate-100 focus:ring-2 focus:ring-cyan-400 focus:border-transparent">
+          <option value="ramuwa">🎨 RAMUWA CREATIONS</option>
+          <option value="design">✨ Design Studio</option>
+          <option value="digital">💻 Digital Agency</option>
+          <option value="custom">📝 Custom Company</option>
+          <option value="saved">💾 Saved Company</option>
+        </select>
+        
+        <!-- Save Company Details Section -->
+        <div class="mt-3 p-3 bg-slate-700 rounded-lg border border-cyan-500">
+          <div class="text-xs font-bold text-cyan-400 mb-2">💾 Save Company</div>
+          <button id="saveCompanyBtn" class="w-full bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-600 hover:to-blue-600 text-white font-bold py-2 px-2 rounded-lg transition flex items-center justify-center gap-2 text-xs shadow-lg mb-2"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg> Save Details</button>
+          <button id="clearSavedBtn" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-1.5 px-2 rounded-lg transition text-xs">Clear Saved</button>
+        </div>
+        
+        <label class="block text-xs font-bold text-slate-300 mb-1.5">💱 Currency</label>
+        <select id="currencySelect" class="w-full p-2 border-2 border-cyan-500 rounded-lg text-xs bg-slate-700 shadow-sm mb-3 font-medium text-slate-100 focus:ring-2 focus:ring-cyan-400 focus:border-transparent">
+          <option value="$" selected>USD ($)</option>
+          <option value="Rs">LKR (Rs)</option>
+        </select>
+
+        <label class="block text-xs font-bold text-slate-300 mb-1.5">🏢 Logo</label>
+        <input type="file" id="logoUpload" accept="image/*" class="block w-full text-xs border-2 border-blue-500 rounded-lg p-1.5 mb-2 focus:ring-2 focus:ring-cyan-400 bg-slate-700 text-slate-300" />
+
+        <label class="block text-xs font-bold text-slate-300 mb-1.5">✍️ Signature</label>
+        <input type="file" id="signatureUpload" accept="image/*" class="block w-full text-xs border-2 border-cyan-500 rounded-lg p-1.5 mb-2 focus:ring-2 focus:ring-cyan-400 bg-slate-700 text-slate-300" />
+        
+        <div class="text-xs text-slate-900 font-semibold mt-3 bg-gradient-to-r from-blue-400 to-cyan-400 p-2.5 rounded-lg border-2 border-cyan-500">✏️ Tap any text to edit</div>
+      </div>
+
+      <div class="glass-effect p-4 rounded-xl bg-gradient-to-br from-white via-blue-50 to-cyan-50">
+        <h2 class="text-xs font-bold uppercase tracking-widest bg-gradient-to-r from-blue-600 to-cyan-600 bg-clip-text text-transparent mb-3">➕ Add Items</h2>
+        <button id="addItemBtn" class="w-full bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white font-bold py-2 rounded-lg transition flex items-center justify-center gap-2 text-sm shadow-lg"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg> Add Row</button>
+      </div>
+
+      <!-- small meta preview (readonly sync) -->
+      <div class="glass-effect p-3 rounded-xl text-xs space-y-1.5 bg-gradient-to-r from-slate-800 to-blue-800">
+        <div class="flex justify-between"><span class="font-bold text-slate-300">📋 Invoice #</span><span id="metaInvoiceNo" class="font-mono font-bold text-cyan-400">INV‑001</span></div>
+        <div class="flex justify-between"><span class="font-bold text-slate-300">📅 Date</span><span id="metaDate" class="text-cyan-400 font-medium">2026‑03‑02</span></div>
+        <div class="flex justify-between"><span class="font-bold text-slate-300">⏰ Due</span><span id="metaDue" class="text-cyan-400 font-medium">2026‑04‑02</span></div>
+      </div>
+    </div>
+
+    <!-- INVOICE PAPER (WYSIWYG) -->
+    <div class="lg:col-span-3 flex justify-center">
+      <div id="invoice-paper" class="paper-card bg-white p-5 rounded-2xl border border-gray-300 print:border-0 shadow-lg">
+
+        <!-- HEADER: logo + company (editable) & invoice meta (editable) -->
+        <div class="flex justify-between items-start gap-3 border-b border-gray-300 pb-4 mb-4">
+          <div class="flex items-center gap-3">
+            <div class="w-16 h-16 bg-gray-100 rounded-lg border border-gray-300 flex items-center justify-center overflow-hidden">
+              <img id="logoImg" src="" alt="logo" class="max-w-full max-h-full hidden" />
+              <span id="logoPlaceholder" class="text-3xl">🎨</span>
+            </div>
+            <div class="space-y-0.5">
+              <div contenteditable="true" id="companyName" class="text-lg font-bold text-slate-900">RAMUWA</div>
+              <div contenteditable="true" id="companyAddress" class="text-xs text-slate-600">Your Address</div>
+              <div contenteditable="true" id="companyContact" class="text-xs text-slate-600">contact@ramuwa.com</div>
+              <div contenteditable="true" id="companyWebsite" class="text-xs font-semibold text-blue-700">www.ramuwa.com</div>
+            </div>
+          </div>
+          <div class="text-right bg-gray-100 p-3 rounded-lg border border-gray-300 flex-shrink-0">
+            <div class="text-xs font-bold text-gray-700">INVOICE</div>
+            <div contenteditable="true" id="invoiceNumber" class="text-lg font-bold text-gray-900">INV-001</div>
+            <div class="space-y-0.5 mt-2 text-xs">
+              <div><span class="text-slate-600">Date:</span> <span contenteditable="true" id="invoiceDate" class="font-semibold text-slate-800">2026-03-02</span></div>
+              <div><span class="text-slate-600">Due:</span> <span contenteditable="true" id="dueDate" class="font-semibold text-slate-800">2026-04-02</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CUSTOMER (editable) -->
+        <div class="mb-4 bg-gray-100 p-3 rounded-lg border border-gray-300">
+          <div class="text-xs font-bold text-gray-700 mb-1.5 uppercase">📋 Bill To</div>
+          <div contenteditable="true" id="customerName" class="font-bold text-sm text-slate-900">Customer Name</div>
+          <div contenteditable="true" id="customerAddress" class="text-xs text-slate-700 mt-0.5">123 Street City</div>
+          <div contenteditable="true" id="customerContact" class="text-xs text-slate-700">customer@email.com</div>
+        </div>
+
+        <!-- ITEMS TABLE (dynamic rows with contenteditable fields) -->
+        <div class="mb-4 overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead>
+              <tr class="border-t border-b border-gray-300 bg-gray-50">
+                <th class="py-2 px-1 font-bold text-left text-slate-800">Item</th>
+                <th class="py-2 px-1 font-bold text-left text-slate-800">Desc</th>
+                <th class="py-2 px-1 font-bold text-right text-slate-800 w-8">Qty</th>
+                <th class="py-2 px-1 font-bold text-right text-slate-800 w-12">Price</th>
+                <th class="py-2 px-1 font-bold text-right text-slate-800 w-12">Total</th>
+                <th class="py-2 px-1 text-center w-5"></th>
+              </tr>
+            </thead>
+            <tbody id="itemsTableBody" class="divide-y divide-gray-200"></tbody>
+          </table>
+        </div>
+
+        <!-- GRAND TOTAL -->
+        <div class="flex justify-end mb-4">
+          <div class="w-56 bg-gray-100 p-3 rounded-lg border border-gray-300">
+            <div class="flex justify-between text-xs text-slate-700 mb-1.5 pb-1.5 border-b border-gray-300">
+              <span class="font-bold">Subtotal:</span>
+              <span id="subtotalDisplay" class="font-bold">$0.00</span>
+            </div>
+            <div class="flex justify-between text-sm font-bold text-gray-900">
+              <span>Grand Total:</span>
+              <span id="grandTotalDisplay">$0.00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- FOOTER: bank details, terms & signature -->
+        <div class="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-gray-300">
+          <div class="bg-gray-50 p-2 rounded-lg border border-gray-300">
+            <div class="text-xs font-bold text-gray-700 mb-1.5">💳 Bank</div>
+            <div contenteditable="true" id="bankDetails" class="text-xs text-slate-700 leading-tight space-y-0.5">
+<div>👉 COMMERCIAL</div>
+<div>Holder: A.GAMAGE</div>
+<div>No: 8009580752</div>
+<div>Branch: ATHURUGIRIYA</div>
+            </div>
+          </div>
+          <div class="bg-gray-50 p-2 rounded-lg border border-gray-300">
+            <div class="text-xs font-bold text-gray-700 mb-1.5">📝 Terms</div>
+            <div contenteditable="true" id="termsNotes" class="text-xs text-slate-700 leading-tight">Payment within 30 days. Thank you!</div>
+          </div>
+          <div class="bg-gray-50 p-2 rounded-lg border border-gray-300">
+            <div class="text-xs font-bold text-gray-700 mb-1.5">✍️ Sign</div>
+            <div id="signaturePad" class="signature-container p-1 mb-1 bg-white border border-gray-300 min-h-[50px]">
+              <img id="signatureImg" src="" alt="signature" class="hidden max-h-full" />
+              <span id="signaturePlaceholder" class="text-xs text-gray-400">sign</span>
+            </div>
+            <div contenteditable="true" id="signatureLabel" class="text-xs text-slate-600 font-medium italic text-center">Auth</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- javascript: all logic -->
+  <script>
+    (function() {
+      // ----- Company Data -----
+      const companies = {
+        ramuwa: {
+          name: 'RAMUWA CREATIONS',
+          address: 'Your Address Here',
+          contact: 'contact@ramuwa.com',
+          website: 'www.ramuwa-creations.com',
+          logo: '🎨'
+        },
+        design: {
+          name: 'Design Studio',
+          address: 'Design District, City',
+          contact: 'hello@designstudio.com',
+          website: 'www.designstudio.com',
+          logo: '✨'
+        },
+        digital: {
+          name: 'Digital Agency',
+          address: 'Tech Avenue, City',
+          contact: 'info@digitalagency.com',
+          website: 'www.digitalagency.com',
+          logo: '💻'
+        },
+        custom: {
+          name: 'Your Company',
+          address: 'Your Address',
+          contact: 'your@email.com',
+          website: 'www.yoursite.com',
+          logo: '📝'
+        }
+      };
+      
+      // ----- DOM elements -----
+      const itemsBody = document.getElementById('itemsTableBody');
+      const addBtn = document.getElementById('addItemBtn');
+      const currencySel = document.getElementById('currencySelect');
+      const companySelect = document.getElementById('companySelect');
+      const subtotalSpan = document.getElementById('subtotalDisplay');
+      const grandTotalSpan = document.getElementById('grandTotalDisplay');
+
+      // company details
+      const companyNameDiv = document.getElementById('companyName');
+      const companyAddressDiv = document.getElementById('companyAddress');
+      const companyContactDiv = document.getElementById('companyContact');
+      const companyWebsiteDiv = document.getElementById('companyWebsite');
+      const logoPlaceholder = document.getElementById('logoPlaceholder');
+
+      // meta sync
+      const metaInv = document.getElementById('metaInvoiceNo');
+      const metaDate = document.getElementById('metaDate');
+      const metaDue = document.getElementById('metaDue');
+      const invNumberDiv = document.getElementById('invoiceNumber');
+      const invDateDiv = document.getElementById('invoiceDate');
+      const dueDateDiv = document.getElementById('dueDate');
+
+      // uploads
+      const logoUpload = document.getElementById('logoUpload');
+      const logoImg = document.getElementById('logoImg');
+      const sigUpload = document.getElementById('signatureUpload');
+      const sigImg = document.getElementById('signatureImg');
+      const sigPlaceholder = document.getElementById('signaturePlaceholder');
+
+      // ----- LocalStorage: Save & Load Company -----
+      const STORAGE_KEY = 'invoiceMakerCompany';
+      
+      function saveCompanyToStorage() {
+        const savedCompany = {
+          name: companyNameDiv.innerText,
+          address: companyAddressDiv.innerText,
+          contact: companyContactDiv.innerText,
+          website: companyWebsiteDiv.innerText,
+          logo: logoPlaceholder.innerText
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedCompany));
+        alert('✅ Company details saved successfully!');
+      }
+      
+      function loadCompanyFromStorage() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          try {
+            const company = JSON.parse(saved);
+            companyNameDiv.innerText = company.name;
+            companyAddressDiv.innerText = company.address;
+            companyContactDiv.innerText = company.contact;
+            companyWebsiteDiv.innerText = company.website;
+            logoPlaceholder.innerText = company.logo;
+            companySelect.value = 'saved';
+          } catch (e) {
+            console.error('Error loading saved company:', e);
+          }
+        }
+      }
+      
+      function clearSavedCompany() {
+        if (confirm('Are you sure you want to clear the saved company details?')) {
+          localStorage.removeItem(STORAGE_KEY);
+          companySelect.value = 'ramuwa';
+          const company = companies['ramuwa'];
+          companyNameDiv.innerText = company.name;
+          companyAddressDiv.innerText = company.address;
+          companyContactDiv.innerText = company.contact;
+          companyWebsiteDiv.innerText = company.website;
+          logoPlaceholder.innerText = company.logo;
+          alert('✅ Saved company details cleared.');
+        }
+      }
+      
+      // Load saved company on page load
+      loadCompanyFromStorage();
+
+      // ----- Company Selector -----
+      companySelect.addEventListener('change', (e) => {
+        const value = e.target.value;
+        if (value === 'saved') {
+          loadCompanyFromStorage();
+        } else {
+          const company = companies[value];
+          companyNameDiv.innerText = company.name;
+          companyAddressDiv.innerText = company.address;
+          companyContactDiv.innerText = company.contact;
+          companyWebsiteDiv.innerText = company.website;
+          logoPlaceholder.innerText = company.logo;
+        }
+      });
+      
+      // Save and Clear buttons
+      document.getElementById('saveCompanyBtn').addEventListener('click', saveCompanyToStorage);
+      document.getElementById('clearSavedBtn').addEventListener('click', clearSavedCompany);
+
+      // ----- helper: create a new row -----
+      function createRow(id = Date.now() + Math.random()) {
+        const tr = document.createElement('tr');
+        tr.className = 'item-row';
+        tr.dataset.id = id;
+        tr.innerHTML = `
+          <td class="py-1.5 px-1"><span contenteditable="true" class="item-name block w-full px-1 py-0.5 text-xs rounded text-slate-800">Item</span></td>
+          <td class="py-1.5 px-1"><span contenteditable="true" class="item-desc block w-full px-1 py-0.5 text-xs text-slate-700">Desc</span></td>
+          <td class="py-1.5 px-1 text-right"><span contenteditable="true" class="item-qty block w-10 ml-auto px-1 py-0.5 text-xs text-right text-slate-800">1</span></td>
+          <td class="py-1.5 px-1 text-right"><span contenteditable="true" class="item-price block w-12 ml-auto px-1 py-0.5 text-xs text-right text-slate-800">0.00</span></td>
+          <td class="py-1.5 px-1 text-right font-bold text-slate-800"><span class="item-total block px-1 py-0.5 text-xs">$0.00</span></td>
+          <td class="py-1.5 px-1 text-center"><button class="remove-row text-red-500 hover:text-red-700 text-xs font-bold">✕</button></td>
+        `;
+
+        // attach input/blur events to update totals
+        const qtySpan = tr.querySelector('.item-qty');
+        const priceSpan = tr.querySelector('.item-price');
+        [qtySpan, priceSpan].forEach(el => {
+          el.addEventListener('input', () => updateRowTotal(tr));
+          el.addEventListener('blur', () => sanitizeAndUpdate(tr));
+        });
+        // also update on name/desc change (not needed for total, but keep)
+        tr.querySelector('.item-name').addEventListener('input', () => {});
+        tr.querySelector('.remove-row').addEventListener('click', (e) => {
+          e.stopPropagation();
+          tr.remove();
+          updateGrandTotal();
+        });
+        return tr;
+      }
+
+      function sanitizeAndUpdate(row) {
+        const qtySpan = row.querySelector('.item-qty');
+        const priceSpan = row.querySelector('.item-price');
+        let qty = parseFloat(qtySpan.innerText.replace(/[^0-9.-]/g, '')) || 0;
+        let price = parseFloat(priceSpan.innerText.replace(/[^0-9.-]/g, '')) || 0;
+        if (qty < 0) qty = 0;
+        if (price < 0) price = 0;
+        qtySpan.innerText = qty;
+        priceSpan.innerText = price.toFixed(2);
+        updateRowTotal(row);
+      }
+
+      function updateRowTotal(row) {
+        const qtySpan = row.querySelector('.item-qty');
+        const priceSpan = row.querySelector('.item-price');
+        const totalSpan = row.querySelector('.item-total');
+        let qty = parseFloat(qtySpan.innerText.replace(/[^0-9.-]/g, '')) || 0;
+        let price = parseFloat(priceSpan.innerText.replace(/[^0-9.-]/g, '')) || 0;
+        if (qty < 0) qty = 0;
+        if (price < 0) price = 0;
+        const total = qty * price;
+        const curr = currencySel.value;
+        totalSpan.innerText = curr + total.toFixed(2);
+        updateGrandTotal();
+      }
+
+      function updateGrandTotal() {
+        const rows = document.querySelectorAll('.item-row');
+        let sum = 0;
+        rows.forEach(r => {
+          const totalSpan = r.querySelector('.item-total');
+          const val = parseFloat(totalSpan.innerText.replace(/[^0-9.-]/g, '')) || 0;
+          sum += val;
+        });
+        const curr = currencySel.value;
+        subtotalSpan.innerText = curr + sum.toFixed(2);
+        grandTotalSpan.innerText = curr + sum.toFixed(2);
+      }
+
+      // initial rows
+      function initSampleRows() {
+        itemsBody.innerHTML = '';
+        const r1 = createRow(); 
+        r1.querySelector('.item-name').innerText = 'Web Design';
+        r1.querySelector('.item-desc').innerText = 'Professional website design';
+        r1.querySelector('.item-qty').innerText = '1';
+        r1.querySelector('.item-price').innerText = '500.00';
+        itemsBody.appendChild(r1);
+        const r2 = createRow();
+        r2.querySelector('.item-name').innerText = 'Development';
+        r2.querySelector('.item-desc').innerText = 'Frontend & Backend Development';
+        r2.querySelector('.item-qty').innerText = '1';
+        r2.querySelector('.item-price').innerText = '1200.00';
+        itemsBody.appendChild(r2);
+        document.querySelectorAll('.item-row').forEach(r => updateRowTotal(r));
+      }
+      initSampleRows();
+
+      // add item button
+      addBtn.addEventListener('click', () => {
+        const newRow = createRow();
+        itemsBody.appendChild(newRow);
+        updateRowTotal(newRow);
+      });
+
+      // currency change
+      currencySel.addEventListener('change', () => {
+        document.querySelectorAll('.item-row').forEach(r => updateRowTotal(r));
+        updateGrandTotal();
+      });
+
+      // sync metadata fields
+      function syncMetaFields() {
+        metaInv.innerText = invNumberDiv.innerText;
+        metaDate.innerText = invDateDiv.innerText;
+        metaDue.innerText = dueDateDiv.innerText;
+      }
+      invNumberDiv.addEventListener('input', syncMetaFields);
+      invDateDiv.addEventListener('input', syncMetaFields);
+      dueDateDiv.addEventListener('input', syncMetaFields);
+      syncMetaFields();
+
+      // logo upload
+      logoUpload.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            logoImg.src = ev.target.result;
+            logoImg.classList.remove('hidden');
+            logoPlaceholder.classList.add('hidden');
+          };
+          reader.readAsDataURL(file);
+        } else {
+          logoImg.classList.add('hidden');
+          logoPlaceholder.classList.remove('hidden');
+        }
+      });
+
+      // signature upload
+      sigUpload.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            sigImg.src = ev.target.result;
+            sigImg.classList.remove('hidden');
+            sigPlaceholder.classList.add('hidden');
+          };
+          reader.readAsDataURL(file);
+        } else {
+          sigImg.classList.add('hidden');
+          sigPlaceholder.classList.remove('hidden');
+        }
+      });
+
+      // PDF export - 4:3 portrait one page
+      document.getElementById('exportPdfBtn').addEventListener('click', function () {
+        const element = document.getElementById('invoice-paper');
+        const opt = {
+          margin:        [0.2, 0.2, 0.2, 0.2],
+          filename:      'invoice.pdf',
+          image:         { type: 'jpeg', quality: 0.98 },
+          html2canvas:   { scale: 2, useCORS: true, letterRendering: true, logging: false },
+          jsPDF:         { unit: 'mm', format: [127, 169.33], orientation: 'portrait' }
+        };
+        html2pdf().set(opt).from(element).save();
+      });
+
+      // JPG export - 4:3 portrait
+      document.getElementById('exportJpgBtn').addEventListener('click', function () {
+        const element = document.getElementById('invoice-paper');
+        html2canvas(element, { 
+          scale: 2, 
+          backgroundColor: '#ffffff', 
+          useCORS: true, 
+          logging: false,
+          windowWidth: 480,
+          windowHeight: 640
+        }).then(canvas => {
+          const link = document.createElement('a');
+          link.download = 'invoice.jpg';
+          link.href = canvas.toDataURL('image/jpeg', 0.98);
+          link.click();
+        });
+      });
+
+      // extra: if any row gets pasted content, ensure numbers on blur
+    })();
+  </script>
+</body>
+</html>
